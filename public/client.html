@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>socket.io client</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 20px; }
+    section { border: 1px solid #ccc; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+    h2 { font-size: 15px; margin: 0 0 8px; }
+    input { padding: 6px 8px; width: 60%; }
+    button { padding: 6px 12px; cursor: pointer; }
+    ul { list-style: none; margin: 8px 0 0; padding: 0; font-family: ui-monospace, monospace; font-size: 13px; }
+    li { padding: 2px 0; border-bottom: 1px dashed #ddd; word-break: break-all; }
+    #status { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>socket.io client <span id="status">offline</span></h1>
+
+  <section>
+    <h2>ping</h2>
+    <button id="pingBtn">ping</button>
+    <ul id="pingList"></ul>
+  </section>
+
+  <section>
+    <h2>broadcast</h2>
+    <input id="msgInput" placeholder="message for everyone">
+    <button id="sendBtn">send</button>
+    <ul id="alertList"></ul>
+  </section>
+
+  <section>
+    <h2>room (preorder_&lt;bookId&gt;)</h2>
+    <input id="roomInput" placeholder="preorder_<book uuid>">
+    <button id="joinBtn">join</button>
+    <button id="leaveBtn">leave</button>
+    <ul id="roomList"></ul>
+  </section>
+
+  <section>
+    <h2>sse stream</h2>
+    <button id="sseBtn">stop</button>
+    <ul id="sseList"></ul>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const $ = (id) => document.getElementById(id);
+
+    const log = (listId, text) => {
+      const li = document.createElement('li');
+      li.textContent = `${new Date().toLocaleTimeString()}  ${text}`;
+      $(listId).prepend(li);
+    };
+
+    socket.on('connect', () => {
+      $('status').textContent = `online (${socket.id})`;
+    });
+    socket.on('disconnect', () => {
+      $('status').textContent = 'offline';
+    });
+
+    socket.on('pong', (data) => log('pingList', `pong ${data.ts}`));
+    socket.on('globalAlert', (data) => log('alertList', data));
+
+    socket.on('joined', ({ roomId }) => log('roomList', `joined ${roomId}`));
+    socket.on('left', ({ roomId }) => log('roomList', `left ${roomId}`));
+    socket.on('roomError', ({ reason }) => log('roomList', `error: ${reason}`));
+    socket.on('bookStockArrived', (data) => log('roomList', `bookStockArrived ${JSON.stringify(data)}`));
+
+    $('pingBtn').addEventListener('click', () => socket.emit('ping'));
+
+    const send = () => {
+      const text = $('msgInput').value.trim();
+      if (!text) return;
+      socket.emit('broadcastNotification', text);
+      $('msgInput').value = '';
+    };
+    $('sendBtn').addEventListener('click', send);
+    $('msgInput').addEventListener('keydown', (e) => e.key === 'Enter' && send());
+
+    const roomId = () => $('roomInput').value.trim();
+    $('joinBtn').addEventListener('click', () => socket.emit('joinRoom', { roomId: roomId() }));
+    $('leaveBtn').addEventListener('click', () => socket.emit('leaveRoom', { roomId: roomId() }));
+
+    let es = null;
+    const startSse = () => {
+      es = new EventSource('/notifications/events/stream');
+      es.onmessage = ({ data }) => log('sseList', data);
+      es.onerror = () => log('sseList', 'sse error / reconnecting');
+      $('sseBtn').textContent = 'stop';
+    };
+    const stopSse = () => {
+      es.close();
+      es = null;
+      $('sseBtn').textContent = 'start';
+    };
+    $('sseBtn').addEventListener('click', () => (es ? stopSse() : startSse()));
+    startSse();
+  </script>
+</body>
+</html>
